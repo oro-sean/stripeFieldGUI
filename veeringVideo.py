@@ -225,18 +225,17 @@ class Rename_GP_TimeLapse:
         if len(str(self.timeStep)) < 2:
             self.timeStep = s.join(['0',str(self.timeStep)])
 
-        else:
-            day = str(self.finishTime.day)
-
         fileName = s.join([year,month,day,'_',hour,minute,second,'_',str(self.timeStep),'.mp4'])
         directory = os.path.dirname(self.file)
         fileName = os.path.join(directory,fileName)
         os.rename(self.file,fileName)
+        self.file = fileName
 
     def Rename(self):
         if (self.extension == '.mp4') or (self.extension == '.MP4'):
             self.Get_TS()
             self.Change_File_Name()
+        return self.file
 
 class goPro_Import:
     def __init__(self,serialNo, destinationPath):
@@ -281,7 +280,7 @@ class Filter_JPG:
         self.timeStamps = timeStamps
 
     def Remove_Files(self):
-        files = os.listdir(self.path)
+        files = [file for file in os.listdir(self.path) if file.endswith('.jpg')]
         fileTS = []
         for file in files:
             ts = piexif.load(os.path.join(self.path,file))['0th'][306]
