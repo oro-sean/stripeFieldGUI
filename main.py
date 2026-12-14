@@ -75,9 +75,9 @@ class   Make_Project_Directory_Window(tk.Toplevel):
 
         ## define combo box
         self.year_combobox = ttk.Combobox(self, textvariable=self.year_strVar, width=8, font='none 12')
-        self.year_combobox['values'] = ('24', '25')
+        self.year_combobox['values'] = tuple(str(y) for y in range(24, datetime.date.today().year % 100 + 1))
         self.year_combobox.state(["readonly"])
-        self.year_combobox.current(1)
+        self.year_combobox.current(len(self.year_combobox['values']) - 1)
 
         self.month_combobox = ttk.Combobox(self, textvariable=self.month_strVar, width=8, font='none 12')
         self.month_combobox['values'] = ('01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12')
@@ -780,7 +780,7 @@ class   ImportFrame(tk.Frame):
                     newPath = os.path.join(self.header_frame.project_dir_stringVar.get(),folderNames[source], existingFileName)
                     shutil.copy(sources[source][0], newPath)
                     try:
-                        veeringVideo.Rename_GP_TimeLapse(newPath,sources[source][1],sources[source][2]).Rename()
+                        newPath = veeringVideo.Rename_GP_TimeLapse(newPath,sources[source][1],sources[source][2]).Rename()
 
                     except Exception as e:
                         logging.error(e)
@@ -1737,7 +1737,7 @@ class   Filter_Frame(tk.Frame):
             rows = app.mainframe.data_cleaning.midFrame.eventFile.phase_df.shape[0]
             self.phases_rows_stringVar.set("with "+str(rows)+" rows")
 
-        if self.logs_exported_bool.get():
+        if self.events_exported_bool.get():
             rows = app.mainframe.data_cleaning.midFrame.eventFile.events_df.shape[0]
             cols = app.mainframe.data_cleaning.midFrame.eventFile.events_df.shape[1]
             self.event_rows_stringVar.set("with "+str(rows)+" rows")
@@ -2229,18 +2229,29 @@ class   Geometric_Transforms_Frame(tk.Frame):
     def Load_to_Array(self,file_path,crops, rots):
         time_stamps = []
         file_names = os.listdir(file_path)
-        file_names = [file for file in file_names if '.jpg' in file]
+        file_names = [file for file in file_names if file.endswith('.jpg')]
 
-        for i in range(len(file_names)):
-            file_name = file_names[i]
+        timed = []                                   # (time, time tag, path) of every picture whose time tag can be read
+        for file_name in file_names:
             img_path = os.path.join(file_path, file_name)
+            try:
+                with Image.open(img_path) as image:
+                    ts = image.getexif()[306]
+                timed.append((datetime.datetime.strptime(ts, '%Y:%m:%d %H:%M:%S'), ts, img_path))
+            except Exception as e:
+                logging.error(e)
+                logging.error('no usable time stamp, picture left out - ' + str(img_path))
+        timed.sort(key=lambda t: t[0])
+
+        img_array = None
+        n = 0                                        # pictures loaded so far = next free slot
+        for i in range(len(timed)):
+            ts, img_path = timed[i][1], timed[i][2]
 
             try:
                 image = Image.open(img_path)
-                print("processing " + str(i) + " of " + str(len(file_names)))
+                print("processing " + str(i) + " of " + str(len(timed)))
 
-                ts = image.getexif()[306]
-                time_stamps.append(ts)
                 if rots[0]:
                     image = image.transpose(Image.FLIP_LEFT_RIGHT)
                 if rots[1]:
@@ -2252,17 +2263,21 @@ class   Geometric_Transforms_Frame(tk.Frame):
 
                 image = image.crop(crops)
 
-                if i == 0:
+                if img_array is None:
                     w, h = image.size
-                    img_array = np.zeros((h, w, 3, len(file_names)), dtype='float32')
+                    img_array = np.zeros((h, w, 3, len(timed)), dtype='float32')
 
-                img_array[:, :, :, i] = np.array(image)
+                img_array[:, :, :, n] = np.array(image)
+                time_stamps.append(ts)
+                n += 1
 
             except Exception as e:
                 logging.error(e)
                 logging.error('failed to load image in for loop - ' + str(img_path))
 
-        self.image_array = img_array
+        if img_array is None:
+            raise ValueError('no picture could be loaded from ' + str(file_path))
+        self.image_array = img_array[:, :, :, :n]
         self.time_stamps = time_stamps
 
     def Load_and_Process(self, exp_dir,sail):

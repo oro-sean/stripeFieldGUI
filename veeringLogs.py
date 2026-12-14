@@ -59,7 +59,7 @@ class VeeringLog:
             upwindPort = set(self.log_df['timeStamp'].loc[(self.log_df[var] < float(portMax[i])) & (self.log_df[var] > float(portMin[i]))])
             upwindStb = set(self.log_df['timeStamp'].loc[(self.log_df[var] < float(stbMax[i])) & (self.log_df[var] > float(stbMin[i]))])
             upwindPort_all = upwindPort_all.union(upwindPort)
-            upwindStb_all = upwindStb.union(upwindStb)
+            upwindStb_all = upwindStb_all.union(upwindStb)
 
         upwindPort_all_list = []
         upwindStb_all_list = []

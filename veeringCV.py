@@ -390,13 +390,13 @@ class Thresholding:
         self.upperBound_quantile = upperBound
         self.lowerBound = np.quantile(np.unique(self.stripes[:, 2], return_counts=True)[1], self.lowerBound_quantile)
         self.upperBound = np.quantile(np.unique(self.stripes[:, 2], return_counts=True)[1], self.upperBound_quantile)
-        self.countFilter_ind = np.where(np.all([[np.unique(self.stripes[:, 2], return_counts=True)[1] < self.upperBound],
-                                           [np.unique(self.stripes[:, 2], return_counts=True)[1] > self.lowerBound]], axis=0))[1]
+        ids, counts = np.unique(self.stripes[:, 2], return_counts=True)
+        self.countFilter_ind = ids[(counts < self.upperBound) & (counts > self.lowerBound)]
         stripesInd = np.empty([1], dtype='uint8')
         for i in self.countFilter_ind:
             stripesInd = np.concatenate((stripesInd, np.where(self.stripes[:, 2] == i)[0]), axis=0)
         self.stripesInd = stripesInd[1:]
-        self.stripes = self.stripes[stripesInd,:]
+        self.stripes = self.stripes[self.stripesInd,:]
 
     def Cnt_Filter_Plot(self):
         self.cnt_filterFig, self.axes = plt.subplots(2, 1, figsize=(5, 10))
