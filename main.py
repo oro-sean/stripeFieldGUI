@@ -75,9 +75,9 @@ class   Make_Project_Directory_Window(tk.Toplevel):
 
         ## define combo box
         self.year_combobox = ttk.Combobox(self, textvariable=self.year_strVar, width=8, font='none 12')
-        self.year_combobox['values'] = ('24', '25')
+        self.year_combobox['values'] = tuple(str(y) for y in range(24, datetime.date.today().year % 100 + 1))
         self.year_combobox.state(["readonly"])
-        self.year_combobox.current(1)
+        self.year_combobox.current(len(self.year_combobox['values']) - 1)
 
         self.month_combobox = ttk.Combobox(self, textvariable=self.month_strVar, width=8, font='none 12')
         self.month_combobox['values'] = ('01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12')
@@ -780,7 +780,7 @@ class   ImportFrame(tk.Frame):
                     newPath = os.path.join(self.header_frame.project_dir_stringVar.get(),folderNames[source], existingFileName)
                     shutil.copy(sources[source][0], newPath)
                     try:
-                        veeringVideo.Rename_GP_TimeLapse(newPath,sources[source][1],sources[source][2]).Rename()
+                        newPath = veeringVideo.Rename_GP_TimeLapse(newPath,sources[source][1],sources[source][2]).Rename()
 
                     except Exception as e:
                         logging.error(e)
@@ -979,6 +979,35 @@ class   Data_Cleaning_Top(tk.Frame):
         for i in range(len(preset_list)):
             preset_list[i].current(self.combo_defaults[i])
 
+    def Load_Log_csv(self, presets):
+        counter = 0
+        preset_ind = []
+        csv_log = veeringLogs.VeeringLog(self.log_path_stringVar.get())
+        csv_log.CSV_To_DF()
+        csv_log.Add_Time_Zone(int(self.log_timezone_stringVar.get()))
+        csv_log.Add_Time_Stamp()
+        self.exp_log = csv_log
+
+        self.logVars_listbox.delete(0, tk.END)
+        for header in csv_log.log_df.columns:
+            self.logVars_listbox.insert(tk.END, header)
+            if header in presets:
+                preset_ind.append(counter)
+            counter += 1
+
+        for ind in preset_ind:
+            self.logVars_listbox.select_set(ind)
+        self.Update_List_Box_1()
+        preset_list = [self.hdg_var_combobox, self.twa_var_combobox, self.tws_var_combobox,
+                       self.raceTimer_var_combobox]
+
+        ## csv columns can be in any order, so the defaults are found by name and skipped when missing
+        selected = [self.logVars_listbox.get(ind) for ind in self.logVars_listbox.curselection()]
+        preset_names = ['HDG', 'TWA', 'TWS', 'TmToGun']
+        for i in range(len(preset_list)):
+            if preset_names[i] in selected:
+                preset_list[i].current(selected.index(preset_names[i]))
+
     def On_Load_Log(self):
         if self.log_type_stringVar.get() == "Expedition":
             try:
@@ -997,7 +1026,26 @@ class   Data_Cleaning_Top(tk.Frame):
 
             except Exception as e:
                 logging.error(e)
-                logging.error('Failed to load log')
+                logging.error('Failed to load Expedition log')
+
+        elif self.log_type_stringVar.get() == "CSV":
+            try:
+                if self.first_load_log:
+                    self.Load_Log_csv(self.defaults)
+                    self.first_load_log = False
+
+                else:
+                    current_selection = []
+                    for i in self.logVars_listbox.curselection():
+                        current_selection.append(self.logVars_listbox.get(i))
+                    self.Load_Log_csv(current_selection)
+
+                self.load_log_button['default'] = "normal"
+                self.export_log_button['default'] = "active"
+
+            except Exception as e:
+                logging.error(e)
+                logging.error('Failed to load csv log')
 
         try:
             gun_zero = self.exp_log.log_df.loc[(self.exp_log.log_df['TmToGun']*60*60*24 > 0) & (self.exp_log.log_df['TmToGun']*60*60*24<1),['timeStamp']]
@@ -1489,6 +1537,8 @@ class   Filter_Frame(tk.Frame):
         ## define Bools
         self.use_phases_bool = tk.BooleanVar()
         self.use_phases_bool.set(True)
+        self.only_filter_bool = tk.BooleanVar()
+        self.only_filter_bool.set(False)
         self.logs_exported_bool = tk.BooleanVar()
         self.logs_exported_bool.set(False)
         self.phases_exported_bool = tk.BooleanVar()
@@ -1610,6 +1660,8 @@ class   Filter_Frame(tk.Frame):
         frame['relief'] = 'ridge'
         use_phases_check = tk.Checkbutton(frame, text="Use phases as filter", variable=self.use_phases_bool, onvalue=True, offvalue=False)
         use_phases_check.grid(row=0, column=0, padx=5, pady=5)
+        only_filter_check = tk.Checkbutton(frame, text="Don't process .mp4", variable=self.only_filter_bool, onvalue=True, offvalue=False)
+        only_filter_check.grid(row=1, column=0, padx=5, pady=5)
         return frame
 
     def Create_Buttons(self):
@@ -1731,13 +1783,11 @@ class   Filter_Frame(tk.Frame):
             self.log_rows_stringVar.set("with "+str(rows)+" rows")
             self.log_columns_stringVar.set("with "+str(cols)+" columns")
 
-
-
         if self.phases_exported_bool.get():
             rows = app.mainframe.data_cleaning.midFrame.eventFile.phase_df.shape[0]
             self.phases_rows_stringVar.set("with "+str(rows)+" rows")
 
-        if self.logs_exported_bool.get():
+        if self.events_exported_bool.get():
             rows = app.mainframe.data_cleaning.midFrame.eventFile.events_df.shape[0]
             cols = app.mainframe.data_cleaning.midFrame.eventFile.events_df.shape[1]
             self.event_rows_stringVar.set("with "+str(rows)+" rows")
@@ -1824,9 +1874,10 @@ class   Filter_Frame(tk.Frame):
 
     def Generate_JPG(self,filePath,sail):
         try:
-            print(sail)
-            self.output_q.put(['status', sail, 'Converting to JPG'])
-            veeringVideo.SailTimeLapse(filePath,sail).TimeLapse_To_JPG()
+            if not self.only_filter_bool.get():
+                print(sail)
+                self.output_q.put(['status', sail, 'Converting to JPG'])
+                veeringVideo.SailTimeLapse(filePath,sail).TimeLapse_To_JPG()
 
             if sail == 'stbMain' or sail == 'stbJib':
                 self.output_q.put(['status', sail, 'Filtering JPG'])
@@ -2229,18 +2280,29 @@ class   Geometric_Transforms_Frame(tk.Frame):
     def Load_to_Array(self,file_path,crops, rots):
         time_stamps = []
         file_names = os.listdir(file_path)
-        file_names = [file for file in file_names if '.jpg' in file]
+        file_names = [file for file in file_names if file.endswith('.jpg')]
 
-        for i in range(len(file_names)):
-            file_name = file_names[i]
+        timed = []                                   # (time, time tag, path) of every picture whose time tag can be read
+        for file_name in file_names:
             img_path = os.path.join(file_path, file_name)
+            try:
+                with Image.open(img_path) as image:
+                    ts = image.getexif()[306]
+                timed.append((datetime.datetime.strptime(ts, '%Y:%m:%d %H:%M:%S'), ts, img_path))
+            except Exception as e:
+                logging.error(e)
+                logging.error('no usable time stamp, picture left out - ' + str(img_path))
+        timed.sort(key=lambda t: t[0])
+
+        img_array = None
+        n = 0                                        # pictures loaded so far = next free slot
+        for i in range(len(timed)):
+            ts, img_path = timed[i][1], timed[i][2]
 
             try:
                 image = Image.open(img_path)
-                print("processing " + str(i) + " of " + str(len(file_names)))
+                print("processing " + str(i) + " of " + str(len(timed)))
 
-                ts = image.getexif()[306]
-                time_stamps.append(ts)
                 if rots[0]:
                     image = image.transpose(Image.FLIP_LEFT_RIGHT)
                 if rots[1]:
@@ -2252,17 +2314,21 @@ class   Geometric_Transforms_Frame(tk.Frame):
 
                 image = image.crop(crops)
 
-                if i == 0:
+                if img_array is None:
                     w, h = image.size
-                    img_array = np.zeros((h, w, 3, len(file_names)), dtype='float32')
+                    img_array = np.zeros((h, w, 3, len(timed)), dtype='float32')
 
-                img_array[:, :, :, i] = np.array(image)
+                img_array[:, :, :, n] = np.array(image)
+                time_stamps.append(ts)
+                n += 1
 
             except Exception as e:
                 logging.error(e)
                 logging.error('failed to load image in for loop - ' + str(img_path))
 
-        self.image_array = img_array
+        if img_array is None:
+            raise ValueError('no picture could be loaded from ' + str(file_path))
+        self.image_array = img_array[:, :, :, :n]
         self.time_stamps = time_stamps
 
     def Load_and_Process(self, exp_dir,sail):
