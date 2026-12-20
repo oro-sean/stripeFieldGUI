@@ -7,6 +7,10 @@ class VeeringLog:
     def __init__(self, logPath):
         self.logPath = logPath
 
+    def CSV_To_DF(self):
+        df = pd.read_csv(self.logPath)
+        self.log_df = df
+
     def Expedition_To_DF(self):
         with open(self.logPath, newline='') as csvfile:
             print("Reading log file")

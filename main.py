@@ -979,6 +979,35 @@ class   Data_Cleaning_Top(tk.Frame):
         for i in range(len(preset_list)):
             preset_list[i].current(self.combo_defaults[i])
 
+    def Load_Log_csv(self, presets):
+        counter = 0
+        preset_ind = []
+        csv_log = veeringLogs.VeeringLog(self.log_path_stringVar.get())
+        csv_log.CSV_To_DF()
+        csv_log.Add_Time_Zone(int(self.log_timezone_stringVar.get()))
+        csv_log.Add_Time_Stamp()
+        self.exp_log = csv_log
+
+        self.logVars_listbox.delete(0, tk.END)
+        for header in csv_log.log_df.columns:
+            self.logVars_listbox.insert(tk.END, header)
+            if header in presets:
+                preset_ind.append(counter)
+            counter += 1
+
+        for ind in preset_ind:
+            self.logVars_listbox.select_set(ind)
+        self.Update_List_Box_1()
+        preset_list = [self.hdg_var_combobox, self.twa_var_combobox, self.tws_var_combobox,
+                       self.raceTimer_var_combobox]
+
+        ## csv columns can be in any order, so the defaults are found by name and skipped when missing
+        selected = [self.logVars_listbox.get(ind) for ind in self.logVars_listbox.curselection()]
+        preset_names = ['HDG', 'TWA', 'TWS', 'TmToGun']
+        for i in range(len(preset_list)):
+            if preset_names[i] in selected:
+                preset_list[i].current(selected.index(preset_names[i]))
+
     def On_Load_Log(self):
         if self.log_type_stringVar.get() == "Expedition":
             try:
@@ -997,7 +1026,26 @@ class   Data_Cleaning_Top(tk.Frame):
 
             except Exception as e:
                 logging.error(e)
-                logging.error('Failed to load log')
+                logging.error('Failed to load Expedition log')
+
+        elif self.log_type_stringVar.get() == "CSV":
+            try:
+                if self.first_load_log:
+                    self.Load_Log_csv(self.defaults)
+                    self.first_load_log = False
+
+                else:
+                    current_selection = []
+                    for i in self.logVars_listbox.curselection():
+                        current_selection.append(self.logVars_listbox.get(i))
+                    self.Load_Log_csv(current_selection)
+
+                self.load_log_button['default'] = "normal"
+                self.export_log_button['default'] = "active"
+
+            except Exception as e:
+                logging.error(e)
+                logging.error('Failed to load csv log')
 
         try:
             gun_zero = self.exp_log.log_df.loc[(self.exp_log.log_df['TmToGun']*60*60*24 > 0) & (self.exp_log.log_df['TmToGun']*60*60*24<1),['timeStamp']]
@@ -1489,6 +1537,8 @@ class   Filter_Frame(tk.Frame):
         ## define Bools
         self.use_phases_bool = tk.BooleanVar()
         self.use_phases_bool.set(True)
+        self.only_filter_bool = tk.BooleanVar()
+        self.only_filter_bool.set(False)
         self.logs_exported_bool = tk.BooleanVar()
         self.logs_exported_bool.set(False)
         self.phases_exported_bool = tk.BooleanVar()
@@ -1610,6 +1660,8 @@ class   Filter_Frame(tk.Frame):
         frame['relief'] = 'ridge'
         use_phases_check = tk.Checkbutton(frame, text="Use phases as filter", variable=self.use_phases_bool, onvalue=True, offvalue=False)
         use_phases_check.grid(row=0, column=0, padx=5, pady=5)
+        only_filter_check = tk.Checkbutton(frame, text="Don't process .mp4", variable=self.only_filter_bool, onvalue=True, offvalue=False)
+        only_filter_check.grid(row=1, column=0, padx=5, pady=5)
         return frame
 
     def Create_Buttons(self):
@@ -1731,8 +1783,6 @@ class   Filter_Frame(tk.Frame):
             self.log_rows_stringVar.set("with "+str(rows)+" rows")
             self.log_columns_stringVar.set("with "+str(cols)+" columns")
 
-
-
         if self.phases_exported_bool.get():
             rows = app.mainframe.data_cleaning.midFrame.eventFile.phase_df.shape[0]
             self.phases_rows_stringVar.set("with "+str(rows)+" rows")
@@ -1824,9 +1874,10 @@ class   Filter_Frame(tk.Frame):
 
     def Generate_JPG(self,filePath,sail):
         try:
-            print(sail)
-            self.output_q.put(['status', sail, 'Converting to JPG'])
-            veeringVideo.SailTimeLapse(filePath,sail).TimeLapse_To_JPG()
+            if not self.only_filter_bool.get():
+                print(sail)
+                self.output_q.put(['status', sail, 'Converting to JPG'])
+                veeringVideo.SailTimeLapse(filePath,sail).TimeLapse_To_JPG()
 
             if sail == 'stbMain' or sail == 'stbJib':
                 self.output_q.put(['status', sail, 'Filtering JPG'])
